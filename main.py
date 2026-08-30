@@ -14,6 +14,14 @@ PLAN_LIMITS = {
     "Free": {"api_calls": 1000, "ai_tokens": 100000},
     "Pro": {"api_calls": 10000, "ai_tokens": 5000000}
 }
+# Pinned config for AI token pricing (in micro-cents per token)
+# 10,000 micro-cents = 1 cent
+PRICING_MICRO_CENTS = {
+    "input_token": 10,         
+    "cached_input_token": 5,   # Rule: Cached inputs are cheaper
+    "output_token": 30         # Rule: Output is more expensive
+    # Rule: Reasoning tokens count as output, so we'll use the output_token rate for them
+}
 
 @app.get("/health")
 def health_check():
@@ -77,4 +85,54 @@ def generate_content(
         "status": "ok",
         "message": "Generated successfully",
         "data": "This is a mock AI response."
+    }
+
+@app.get("/v1/usage")
+def get_usage(x_tenant_id: str = Header(..., alias="x-tenant-id"), db: Session = Depends(get_db)):
+    # 1. Get the tenant
+    tenant = db.query(models.Tenant).filter(models.Tenant.id == x_tenant_id).first()
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+        
+    limits = PLAN_LIMITS.get(tenant.plan_tier, PLAN_LIMITS["Free"])
+
+    # 2. Fetch all usage events for this tenant
+    events = db.query(models.UsageEvent).filter(models.UsageEvent.tenant_id == x_tenant_id).all()
+
+    # 3. Sum up the usage safely
+    api_calls = len(events)
+    total_input = sum(e.input_tokens for e in events)
+    total_cached = sum(e.cached_input_tokens for e in events)
+    total_output = sum(e.output_tokens for e in events)
+    total_reasoning = sum(e.reasoning_tokens for e in events)
+
+    # 4. Calculate the cost in micro-cents
+    cost_input = total_input * PRICING_MICRO_CENTS["input_token"]
+    cost_cached = total_cached * PRICING_MICRO_CENTS["cached_input_token"]
+    
+    # Rule: reasoning tokens count as output tokens
+    cost_output = (total_output + total_reasoning) * PRICING_MICRO_CENTS["output_token"]
+
+    total_micro_cents = cost_input + cost_cached + cost_output
+    
+    # Convert to cents using integer division (// drops the remainder to avoid floats)
+    total_cents = total_micro_cents // 10000
+
+    return {
+        "tenant_id": tenant.id,
+        "plan": tenant.plan_tier,
+        "usage": {
+            "api_calls": api_calls,
+            "ai_tokens": {
+                "input": total_input,
+                "cached_input": total_cached,
+                "output": total_output,
+                "reasoning": total_reasoning
+            }
+        },
+        "limits": limits,
+        "billing": {
+            "total_cost_cents": total_cents,
+            "total_cost_micro_cents": total_micro_cents
+        }
     }
