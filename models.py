@@ -12,12 +12,16 @@ class UsageEvent(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     tenant_id = Column(String, index=True, nullable=False)
-    event_type = Column(String, nullable=False) # e.g., 'api_call', 'ai_token'
-    quantity = Column(Integer, nullable=False)
     idempotency_key = Column(String, nullable=False)
+    
+    # Token breakdown for exact cost calculation
+    input_tokens = Column(Integer, default=0)
+    cached_input_tokens = Column(Integer, default=0)
+    output_tokens = Column(Integer, default=0)
+    reasoning_tokens = Column(Integer, default=0)
+    
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    # THE MAGIC: Prevents the exact same request from being charged twice
     __table_args__ = (
         UniqueConstraint('tenant_id', 'idempotency_key', name='uq_tenant_idempotency'),
     )
