@@ -1,3 +1,1 @@
-# Build Log
-
-- **Phase 1 & 2 Setup**: Used AI to scaffold the project structure, Docker setup, and initial FastAPI models. AI explained race conditions and why idempotency needs to live at the database level.
+Used an AI assistant to help structure the FastAPI application and Docker setup. The AI helped explain how to use database-level unique constraints to prevent race conditions during idempotency checks. We also worked together to abstract Razorpay behind a provider interface.
