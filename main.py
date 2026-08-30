@@ -3,10 +3,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func
 from database import get_db, engine
+from razorpay_provider import RazorpayProvider
 import models, schemas
 
 models.Base.metadata.create_all(bind=engine)
 
+payment_service = RazorpayProvider()
 app = FastAPI(title="FlyRank Billing Engine")
 
 # Pinned config for plan limits (Required by Capstone)
@@ -135,4 +137,24 @@ def get_usage(x_tenant_id: str = Header(..., alias="x-tenant-id"), db: Session =
             "total_cost_cents": total_cents,
             "total_cost_micro_cents": total_micro_cents
         }
+    }
+
+@app.post("/v1/checkout")
+def create_checkout(
+    req: schemas.CheckoutRequest,
+    x_tenant_id: str = Header(..., alias="x-tenant-id"),
+    db: Session = Depends(get_db)
+):
+    # 1. Verify tenant exists
+    tenant = db.query(models.Tenant).filter(models.Tenant.id == x_tenant_id).first()
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+        
+    # 2. Generate the checkout link using our provider-agnostic service
+    checkout_url = payment_service.generate_checkout_link(tenant_id=tenant.id, plan_name=req.plan_name)
+    
+    return {
+        "status": "ok",
+        "message": f"Checkout session created for {req.plan_name}",
+        "checkout_url": checkout_url
     }
