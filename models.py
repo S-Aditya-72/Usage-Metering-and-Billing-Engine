@@ -25,3 +25,12 @@ class UsageEvent(Base):
     __table_args__ = (
         UniqueConstraint('tenant_id', 'idempotency_key', name='uq_tenant_idempotency'),
     )
+
+class WebhookEvent(Base):
+    __tablename__ = "webhook_events"
+
+    # Razorpay's unique event ID will be the primary key! 
+    # This makes duplicates mathematically impossible.
+    provider_event_id = Column(String, primary_key=True, index=True)
+    event_type = Column(String, nullable=False)
+    processed_at = Column(DateTime, default=datetime.utcnow)

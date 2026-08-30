@@ -1,6 +1,8 @@
-from fastapi import FastAPI, Depends, Header, HTTPException
+from fastapi import FastAPI, Depends, Header, HTTPException, Request, Body
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+import os
+import json
 from sqlalchemy import func
 from database import get_db, engine
 from razorpay_provider import RazorpayProvider
@@ -158,3 +160,47 @@ def create_checkout(
         "message": f"Checkout session created for {req.plan_name}",
         "checkout_url": checkout_url
     }
+
+@app.post("/v1/webhooks/payment")
+async def payment_webhook(
+    request: Request, 
+    payload: dict = Body(...), # This forces Swagger to send the JSON!
+    db: Session = Depends(get_db)
+):
+    # 1. Get raw body for signature verification
+    raw_body = await request.body()
+    signature = request.headers.get("x-razorpay-signature", "")
+    secret = os.getenv("RAZORPAY_WEBHOOK_SECRET", "placeholder_webhook_secret")
+
+    # 2. Verify Cryptographic Signature
+    is_valid = payment_service.verify_webhook(raw_body.decode(), signature, secret)
+    if not is_valid:
+        raise HTTPException(status_code=400, detail="Invalid webhook signature")
+
+    # 3. Parse the JSON (FastAPI already did this for us in the 'payload' variable!)
+    event_id = payload.get("id", "mock_event_123")
+    event_type = payload.get("event", "payment_link.paid")
+
+    # 4. Idempotency Check! Have we seen this event before?
+    existing_event = db.query(models.WebhookEvent).filter(models.WebhookEvent.provider_event_id == event_id).first()
+    if existing_event:
+        return {"status": "ignored", "reason": "duplicate_event"}
+
+    # 5. Process the Payment Success
+    if event_type == "payment_link.paid":
+        payment_link = payload.get("payload", {}).get("payment_link", {}).get("entity", {})
+        tenant_id = payment_link.get("reference_id")
+
+        if tenant_id:
+            tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()
+            if tenant:
+                # UPGRADE THE USER!
+                tenant.plan_tier = "Pro"
+                db.add(tenant)
+
+    # 6. Record the event so we never process it again
+    new_event = models.WebhookEvent(provider_event_id=event_id, event_type=event_type)
+    db.add(new_event)
+    
+    db.commit()
+    return {"status": "success"}
