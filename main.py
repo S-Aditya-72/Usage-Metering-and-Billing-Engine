@@ -189,7 +189,12 @@ async def payment_webhook(
     # 5. Process the Payment Success
     if event_type == "payment_link.paid":
         payment_link = payload.get("payload", {}).get("payment_link", {}).get("entity", {})
-        tenant_id = payment_link.get("reference_id")
+        
+        # Get the raw reference (e.g., "tenant_123---1701234567")
+        raw_reference = payment_link.get("reference_id", "")
+        
+        # Split it by "---" and take the first part ("tenant_123")
+        tenant_id = raw_reference.split("---")[0] if raw_reference else None
 
         if tenant_id:
             tenant = db.query(models.Tenant).filter(models.Tenant.id == tenant_id).first()

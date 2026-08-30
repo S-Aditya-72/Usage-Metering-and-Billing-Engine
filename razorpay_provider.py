@@ -1,4 +1,5 @@
 import os
+import time 
 import razorpay
 from payment_provider import PaymentProvider
 
@@ -23,11 +24,11 @@ class RazorpayProvider(PaymentProvider):
         # We use reference_id to securely attach the tenant_id to the payment!
         try:
             payment_link = self.client.payment_link.create({
-                "amount": 100000, # 1000 INR (in paise)
+                "amount": 100000,
                 "currency": "INR",
                 "accept_partial": False,
                 "description": f"Upgrade to {plan_name} Plan",
-                "reference_id": tenant_id, # Crucial: links webhook back to this tenant
+                "reference_id": f"{tenant_id}---{int(time.time())}", 
                 "notify": {"sms": False, "email": False},
                 "reminder_enable": False
             })
